@@ -20,7 +20,9 @@ namespace RetroBatFolderSwitcher
     {
         // ---- Launch tab ----
         private readonly CheckBox _dockOn = RuleHeader("1.  Docked");
-        private readonly TextBox _drives = new TextBox();
+        private readonly TextBox _dockSummary = new TextBox { ReadOnly = true };
+        private List<DockDrive> _dockDrives = new List<DockDrive>();
+        private string _nasShare = Paths.Nas;
         private readonly ComboBox _dockFolder = FolderCombo();
         private readonly CheckBox _homeOn = RuleHeader("2.  Home network");
         private readonly TextBox _server = new TextBox();
@@ -30,6 +32,8 @@ namespace RetroBatFolderSwitcher
         private readonly Label _now = new Label { AutoSize = true, Margin = new Padding(3, 8, 3, 3) };
         private readonly CheckBox _libsOnLaunch = new CheckBox { Text = "Update library links", AutoSize = true, Margin = new Padding(3, 3, 24, 3) };
         private readonly CheckBox _mediaOnLaunch = new CheckBox { Text = "Update media links", AutoSize = true };
+        private readonly CheckBox _hideNetwork = new CheckBox { Text = "Hide network systems when away", AutoSize = true, Margin = new Padding(3, 3, 3, 3) };
+        private readonly CheckBox _autoParse = new CheckBox { Text = "Use 'Parse gamelists only' with network systems", AutoSize = true };
         private readonly TextBox _rbPath = new TextBox();
         private readonly TextBox _exe = new TextBox();
         private readonly TextBox _args = new TextBox();
@@ -38,10 +42,14 @@ namespace RetroBatFolderSwitcher
         // ---- Activity area + background tasks ----
         private readonly TextBox _output = new TextBox
         {
-            Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Vertical, WordWrap = false,
-            Dock = DockStyle.Bottom, Height = 140, Font = new Font("Consolas", 9f), BackColor = SystemColors.Window
+            Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Vertical, WordWrap = true,
+            Dock = DockStyle.Bottom, Height = 180, Font = new Font("Consolas", 9f), BackColor = SystemColors.Window, Visible = false
         };
-        private readonly Label _status = new Label { Dock = DockStyle.Fill, AutoEllipsis = true, TextAlign = ContentAlignment.MiddleLeft, Text = "Ready." };
+        private Button _activityBtn;
+        private readonly LinkLabel _updateLink = new LinkLabel { AutoSize = true, Margin = new Padding(10, 4, 3, 8) };
+        private readonly List<Button> _navButtons = new List<Button>();
+        private readonly List<Control> _pages = new List<Control>();
+        private readonly Label _status = new Label { Dock = DockStyle.Fill, AutoEllipsis = true, TextAlign = ContentAlignment.MiddleLeft, Text = "Ready.", Margin = new Padding(8, 3, 3, 3) };
         private Button _stopBtn;
         private readonly List<Button> _busyButtons = new List<Button>();
         private volatile bool _busy, _stopRequested;
@@ -61,25 +69,25 @@ namespace RetroBatFolderSwitcher
             Font = new Font("Segoe UI", 9f);
             Text = "RetroBat Folder Switcher";
             StartPosition = FormStartPosition.CenterScreen;
-            ClientSize = new Size(820, 860);
-            MinimumSize = new Size(600, 520);
+            ClientSize = new Size(1180, 640);     // wide rather than tall: fits 1080p at 150%
+            MinimumSize = new Size(900, 520);
             KeyPreview = true;
             try { Icon = Icon.ExtractAssociatedIcon(Assembly.GetExecutingAssembly().Location); } catch { }
 
-            var tabs = new TabControl { Dock = DockStyle.Fill, Padding = new Point(14, 5) };
-            tabs.TabPages.Add(Page("Launch", BuildLaunchTab()));
-            tabs.TabPages.Add(Page("Libraries", BuildLibrariesTab()));
-            tabs.TabPages.Add(Page("Media links", BuildMediaTab()));
-            tabs.TabPages.Add(Page("Sync", BuildSyncTab()));
+            var content = new Panel { Dock = DockStyle.Fill, Padding = new Padding(12, 10, 12, 6) };
+            AddPage(content, "Launch", BuildLaunchTab());
+            AddPage(content, "Libraries", BuildLibrariesTab());
+            AddPage(content, "Media links", BuildMediaTab());
+            AddPage(content, "Sync", BuildSyncTab());
+            var sidebar = BuildSidebar();
+            var footer = BuildFooter();
 
-            var activity = BuildActivityHeader();
-            var bar = BuildButtonBar();
-
-            // Dock order: Fill first, then Bottom controls from top to bottom.
-            Controls.Add(tabs);
-            Controls.Add(activity);
+            // Dock order: Fill first, then Left, then Bottom controls from top to bottom.
+            Controls.Add(content);
+            Controls.Add(sidebar);
             Controls.Add(_output);
-            Controls.Add(bar);
+            Controls.Add(footer);
+            ShowPage(0);
 
             var menu = new ContextMenuStrip();
             menu.Items.Add("Copy all", null, (s, e) => { if (_output.TextLength > 0) Clipboard.SetText(_output.Text); });
@@ -100,7 +108,7 @@ namespace RetroBatFolderSwitcher
             FormClosing += OnClosingAsk;
             Load += (s, e) => FitToScreen();
             Resize += (s, e) => SizeLogBox();
-            Shown += (s, e) => RefreshNow();
+            Shown += (s, e) => { RefreshNow(); CheckForUpdate(); };
 
             ResumeLayout(false);
             PerformLayout();
@@ -112,53 +120,47 @@ namespace RetroBatFolderSwitcher
 
         private Control BuildLaunchTab()
         {
-            // Rules
+            // Left column: the rules
             var r = Grid();
             AddFull(r, _dockOn);
-            AddRow(r, Indent(Lbl("Drives connected")), _drives, Btn("Check", CheckDrives));
+            AddRow(r, Indent(Lbl("Dock drives")), _dockSummary, Btn("Choose...", ChooseDockDrives));
             AddRow(r, Indent(Lbl("Roms folder")), _dockFolder, Btn("Open", () => OpenFolder(_dockFolder.Text)));
-            AddFull(r, Gap(4));
+            AddFull(r, Gap(6));
             AddFull(r, _homeOn);
             AddRow(r, Indent(Lbl("Server address")), _server, Btn("Check", CheckHome));
             AddRow(r, Indent(Lbl("Server MAC (optional)")), _serverMac, Btn("Use current", UseCurrentMac));
             AddRow(r, Indent(Lbl("Roms folder")), _homeFolder, Btn("Open", () => OpenFolder(_homeFolder.Text)));
-            AddFull(r, Gap(4));
+            AddFull(r, Gap(6));
             AddFull(r, RuleTitle("3.  Anywhere else"));
             AddRow(r, Indent(Lbl("Roms folder")), _defaultFolder, Btn("Open", () => OpenFolder(_defaultFolder.Text)));
-            AddFull(r, Line());
-            AddRow(r, Lbl("Right now"), _now, Btn("Refresh", RefreshNow));
             var rules = Group("Which roms folder RetroBat uses", r, "Checked from top to bottom. The first rule that matches wins.");
 
-            // Before launching
-            var flow = new FlowLayoutPanel { AutoSize = true, WrapContents = true, Dock = DockStyle.Top, Margin = new Padding(0) };
-            flow.Controls.Add(_libsOnLaunch);
-            flow.Controls.Add(_mediaOnLaunch);
-            var before = Group("Before launching", flow);
+            // Right column: status, options, RetroBat
+            var nowGrid = Grid();
+            AddFull(nowGrid, _now);
+            AddFull(nowGrid, ButtonRow(Btn("Refresh", RefreshNow), Btn("Test (dry run)", TestDryRun)));
+            var now = Group("Right now", nowGrid);
+
+            var before = Group("Before launching", Flow(_libsOnLaunch, _mediaOnLaunch));
+            var network = Group("Network systems", FlowDown(_hideNetwork, _autoParse));
             _tips.SetToolTip(_libsOnLaunch, "Adds library links for systems that are new since last time (Libraries tab).");
             _tips.SetToolTip(_mediaOnLaunch, "Adds media links for systems that are new since last time (Media links tab).");
+            _tips.SetToolTip(_hideNetwork, "When the home server isn't on the local network, systems that come from the network are\n" +
+                                           "hidden for that launch, so EmulationStation doesn't wait on network timeouts.");
+            _tips.SetToolTip(_autoParse, "Turns EmulationStation's 'Parse gamelists only' on while network systems are in the roms folder\n" +
+                                         "(much faster start), and back off when they aren't. New games then only appear after\n" +
+                                         "their gamelist is updated.");
 
-            // RetroBat
             var g = Grid();
-            AddRow(g, Lbl("RetroBat folder"), _rbPath, Btn("Browse...", BrowseRetroBat));
-            var line = new TableLayoutPanel { ColumnCount = 5, RowCount = 1, AutoSize = true, Margin = new Padding(0) };
-            line.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 34));
-            line.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-            line.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 40));
-            line.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-            line.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 26));
-            _exe.Dock = _args.Dock = _link.Dock = DockStyle.Fill;
-            line.Controls.Add(_exe, 0, 0);
-            line.Controls.Add(Lbl("Arguments"), 1, 0);
-            line.Controls.Add(_args, 2, 0);
-            line.Controls.Add(Lbl("Linked folder"), 3, 0);
-            line.Controls.Add(_link, 4, 0);
-            AddRow(g, Lbl("Program"), line);
-            var acts = ButtonRow(Btn("Test (dry run)", TestDryRun), Btn("Create desktop shortcuts", CreateShortcuts));
-            AddFull(g, acts);
+            AddRow(g, Lbl("Folder"), _rbPath, Btn("Browse...", BrowseRetroBat));
+            AddRow(g, Lbl("Program"), _exe);
+            AddRow(g, Lbl("Arguments"), _args);
+            AddRow(g, Lbl("Linked folder"), _link);
+            AddFull(g, ButtonRow(Btn("Create desktop shortcuts", CreateShortcuts)));
             var retrobat = Group("RetroBat", g);
             _tips.SetToolTip(_rbPath, "Leave empty if this app is in the RetroBat folder.");
 
-            _tips.SetToolTip(_drives, "All of these must be connected, e.g.  G:\\, H:\\");
+            _tips.SetToolTip(_dockSummary, "The drives in your dock. They're recognised by name and serial, so their letters don't matter.");
             _tips.SetToolTip(_homeOn, "Matches when the server answers on a wired or Wi-Fi connection.\nNever matches through WireGuard or another VPN.");
             _tips.SetToolTip(_server, "Your home server's address (IP or name), e.g. 192.168.1.6.");
             _tips.SetToolTip(_serverMac, "Optional, but recommended: the server's MAC address. Many networks use 192.168.1.x,\n" +
@@ -169,11 +171,21 @@ namespace RetroBatFolderSwitcher
             foreach (var cb in new[] { _dockFolder, _homeFolder, _defaultFolder })
                 _tips.SetToolTip(cb, "A folder name inside the RetroBat folder, or a full path (e.g. a library).");
 
-            var panel = new Panel { AutoScroll = true };
-            panel.Controls.Add(retrobat);   // Top-docked: added bottom-to-top
-            panel.Controls.Add(before);
-            panel.Controls.Add(rules);
-            return panel;
+            var left = new Panel { AutoScroll = true, Dock = DockStyle.Fill, Margin = new Padding(0, 0, 8, 0) };
+            left.Controls.Add(rules);
+            var right = new Panel { AutoScroll = true, Dock = DockStyle.Fill, Margin = new Padding(8, 0, 0, 0) };
+            right.Controls.Add(retrobat);   // Top-docked: added bottom-to-top
+            right.Controls.Add(network);
+            right.Controls.Add(before);
+            right.Controls.Add(now);
+
+            var cols = new TableLayoutPanel { ColumnCount = 2, RowCount = 1, Margin = new Padding(0) };
+            cols.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 56));
+            cols.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 44));
+            cols.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+            cols.Controls.Add(left, 0, 0);
+            cols.Controls.Add(right, 1, 0);
+            return cols;
         }
 
         private void LoadConfig()
@@ -188,7 +200,11 @@ namespace RetroBatFolderSwitcher
             }
 
             _dockOn.Checked = c.DockedRuleEnabled;
-            _drives.Text = string.Join(", ", c.DockedDrives ?? new List<string>());
+            _dockDrives = (c.DockDrives ?? new List<DockDrive>()).Select(d => d.Clone()).ToList();
+            UpdateDockSummary();
+            _nasShare = c.NasShare;
+            _hideNetwork.Checked = c.HideNetworkSystemsWhenAway;
+            _autoParse.Checked = c.AutoParseGamelistOnly;
             _homeOn.Checked = c.HomeRuleEnabled;
             _server.Text = c.HomeServer;
             _serverMac.Text = c.HomeServerMac;
@@ -221,8 +237,10 @@ namespace RetroBatFolderSwitcher
                 LaunchArguments = _args.Text.Trim(),
                 LinkName = Or(_link.Text, "roms"),
                 DockedRuleEnabled = _dockOn.Checked,
-                DockedDrives = _drives.Text.Split(new[] { ',', ';', ' ' }, StringSplitOptions.RemoveEmptyEntries)
-                                           .Select(Switcher.NormalizeDrive).Distinct().ToList(),
+                DockDrives = _dockDrives.Select(d => d.Clone()).ToList(),
+                NasShare = _nasShare,
+                HideNetworkSystemsWhenAway = _hideNetwork.Checked,
+                AutoParseGamelistOnly = _autoParse.Checked,
                 DockedFolder = Or(_dockFolder.Text, "roms-docked"),
                 HomeRuleEnabled = _homeOn.Checked,
                 HomeServer = _server.Text.Trim(),
@@ -368,16 +386,6 @@ namespace RetroBatFolderSwitcher
             RefreshNow();
         }
 
-        private void CheckDrives()
-        {
-            var c = FromUi();
-            if (c.DockedDrives.Count == 0) { Out("No drives listed."); return; }
-            Out("Drives: " + string.Join(", ", c.DockedDrives.Select(d => d + (Switcher.DriveReady(d) ? " connected" : " missing"))));
-            var ready = DriveInfo.GetDrives().Where(d => { try { return d.IsReady; } catch { return false; } }).Select(d => d.Name);
-            Out("All connected drives: " + string.Join(", ", ready));
-            RefreshNow();
-        }
-
         private void BrowseRetroBat()
         {
             using (var dlg = new FolderBrowserDialog { Description = "Select your RetroBat folder (the one with retrobat.exe)" })
@@ -473,7 +481,7 @@ namespace RetroBatFolderSwitcher
 
         private void UpdateEnabled()
         {
-            _drives.Enabled = _dockFolder.Enabled = _dockOn.Checked;
+            _dockSummary.Enabled = _dockFolder.Enabled = _dockOn.Checked;
             _server.Enabled = _serverMac.Enabled = _homeFolder.Enabled = _homeOn.Checked;
         }
 
@@ -496,43 +504,120 @@ namespace RetroBatFolderSwitcher
         // Activity area, button bar, background tasks
         // =====================================================================
 
-        private Control BuildActivityHeader()
+        private Control BuildSidebar()
         {
-            var t = new TableLayoutPanel { Dock = DockStyle.Bottom, AutoSize = true, ColumnCount = 4, Padding = new Padding(2, 6, 2, 2) };
+            var side = new Panel { Dock = DockStyle.Left, Width = 150, BackColor = SystemColors.ControlLight, Padding = new Padding(6, 10, 6, 6) };
+            var nav = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.TopDown, WrapContents = false };
+            string[] names = { "Launch", "Libraries", "Media links", "Sync" };
+            for (int i = 0; i < names.Length; i++)
+            {
+                int index = i;
+                var b = new Button
+                {
+                    Text = names[i], Width = 136, Height = 34, TextAlign = ContentAlignment.MiddleLeft,
+                    FlatStyle = FlatStyle.Flat, Margin = new Padding(0, 0, 0, 2), Padding = new Padding(8, 0, 0, 0),
+                    UseVisualStyleBackColor = false, BackColor = SystemColors.ControlLight, Cursor = Cursors.Hand
+                };
+                b.FlatAppearance.BorderSize = 0;
+                b.FlatAppearance.MouseOverBackColor = SystemColors.ControlDark;
+                b.Click += (s, e) => ShowPage(index);
+                _navButtons.Add(b);
+                nav.Controls.Add(b);
+            }
+            var version = new Label { Text = "v" + Updater.Current, AutoSize = true, ForeColor = SystemColors.GrayText, Margin = new Padding(10, 6, 3, 0) };
+            _updateLink.Text = "Check for updates";
+            _updateLink.LinkClicked += (s, e) =>
+            {
+                if (_updateLink.Tag is string url) { try { Process.Start(url); } catch { } }
+                else CheckForUpdate();
+            };
+            var bottom = new FlowLayoutPanel { Dock = DockStyle.Bottom, AutoSize = true, FlowDirection = FlowDirection.TopDown, WrapContents = false };
+            bottom.Controls.Add(version);
+            bottom.Controls.Add(_updateLink);
+            side.Controls.Add(nav);
+            side.Controls.Add(bottom);
+            return side;
+        }
+
+        private void AddPage(Control host, string title, Control page)
+        {
+            page.Dock = DockStyle.Fill;
+            page.Visible = false;
+            page.Tag = title;
+            _pages.Add(page);
+            host.Controls.Add(page);
+        }
+
+        private void ShowPage(int index)
+        {
+            for (int i = 0; i < _pages.Count; i++)
+            {
+                _pages[i].Visible = i == index;
+                var b = _navButtons.Count > i ? _navButtons[i] : null;
+                if (b == null) continue;
+                bool on = i == index;
+                b.BackColor = on ? SystemColors.Window : SystemColors.ControlLight;
+                b.Font = new Font(Font, on ? FontStyle.Bold : FontStyle.Regular);
+            }
+        }
+
+        /// <summary>One row: Activity toggle, status, Stop, Save, Save &amp; launch, Close.</summary>
+        private Control BuildFooter()
+        {
+            var t = new TableLayoutPanel { Dock = DockStyle.Bottom, AutoSize = true, ColumnCount = 6, Padding = new Padding(6, 6, 6, 6) };
             t.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
             t.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-            t.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-            t.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-            var title = new Label { Text = "Activity", AutoSize = true, Font = new Font(Font, FontStyle.Bold), Anchor = AnchorStyles.Left, Margin = new Padding(3, 6, 10, 3) };
+            for (int i = 0; i < 4; i++) t.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+
+            _activityBtn = Btn("Activity  ▲", () => ShowActivity(!_output.Visible));
             _stopBtn = Btn("Stop", () => { _stopRequested = true; _status.Text = "Stopping..."; });
             _stopBtn.Visible = false;
-            var openLog = new LinkLabel { Text = "Open log file", AutoSize = true, Anchor = AnchorStyles.Right, Margin = new Padding(10, 6, 3, 3) };
-            openLog.LinkClicked += (s, e) => ShowLog();
-            t.Controls.Add(title, 0, 0);
+            var save = Btn("Save", () => Save(true));
+            var launch = Busy(Btn("Save && launch RetroBat", SaveAndLaunch, bold: true));
+            var close = Btn("Close", Close);
+            t.Controls.Add(_activityBtn, 0, 0);
             t.Controls.Add(_status, 1, 0);
             t.Controls.Add(_stopBtn, 2, 0);
-            t.Controls.Add(openLog, 3, 0);
-            _tips.SetToolTip(_output, "Right-click to copy or clear.");
+            t.Controls.Add(save, 3, 0);
+            t.Controls.Add(launch, 4, 0);
+            t.Controls.Add(close, 5, 0);
+            _tips.SetToolTip(_activityBtn, "Show or hide the activity log (right-click it to copy, clear or open the log file).");
+            _tips.SetToolTip(save, "Ctrl+S");
             return t;
         }
 
-        private Control BuildButtonBar()
+        private void ShowActivity(bool show)
         {
-            var bar = new FlowLayoutPanel
+            if (_output.Visible == show) return;
+            _output.Visible = show;
+            _activityBtn.Text = show ? "Activity  ▼" : "Activity  ▲";
+            if (show) { SizeLogBox(); _output.SelectionStart = _output.TextLength; _output.ScrollToCaret(); }
+        }
+
+        private void CheckForUpdate()
+        {
+            _updateLink.Text = "Checking for updates...";
+            new Thread(() =>
             {
-                Dock = DockStyle.Bottom, AutoSize = true, FlowDirection = FlowDirection.RightToLeft,
-                Padding = new Padding(0, 8, 0, 2), WrapContents = false
-            };
-            var close = Btn("Close", Close);
-            var launch = Busy(Btn("Save && launch RetroBat", SaveAndLaunch, bold: true));
-            var save = Btn("Save", () => Save(true));
-            bar.Controls.Add(close);
-            bar.Controls.Add(launch);
-            bar.Controls.Add(save);
-            AcceptButton = null;
-            CancelButton = null;
-            _tips.SetToolTip(save, "Ctrl+S");
-            return bar;
+                bool ok = Updater.TryGetLatest(out Version latest, out string url);
+                try
+                {
+                    BeginInvoke((Action)(() =>
+                    {
+                        if (!ok) { _updateLink.Text = "Check for updates"; _updateLink.Tag = null; return; }
+                        if (latest > Updater.Current)
+                        {
+                            _updateLink.Text = "Get v" + latest;
+                            _tips.SetToolTip(_updateLink, "Version " + latest + " is available - opens the download page.");
+                            _updateLink.Tag = url;
+                            _updateLink.Font = new Font(Font, FontStyle.Bold);
+                            _status.Text = "Version " + latest + " is available - click 'Get v" + latest + "' at the bottom left.";
+                        }
+                        else { _updateLink.Text = "Up to date"; _updateLink.Tag = null; }
+                    }));
+                }
+                catch { }
+            }) { IsBackground = true, Name = "update-check" }.Start();
         }
 
         /// <summary>
@@ -545,6 +630,7 @@ namespace RetroBatFolderSwitcher
             SetBusy(true);
             _stopRequested = false;
             _status.Text = status;
+            ShowActivity(true);
             if (logToFile)
             {
                 Program.TrimLogPublic();
@@ -622,12 +708,18 @@ namespace RetroBatFolderSwitcher
         // Layout helpers
         // =====================================================================
 
-        private static TabPage Page(string title, Control content)
+        private static FlowLayoutPanel FlowDown(params Control[] items)
         {
-            var p = new TabPage(title) { Padding = new Padding(10), UseVisualStyleBackColor = true };
-            content.Dock = DockStyle.Fill;
-            p.Controls.Add(content);
-            return p;
+            var f = new FlowLayoutPanel { AutoSize = true, WrapContents = false, FlowDirection = FlowDirection.TopDown, Margin = new Padding(0) };
+            f.Controls.AddRange(items);
+            return f;
+        }
+
+        private static FlowLayoutPanel Flow(params Control[] items)
+        {
+            var f = new FlowLayoutPanel { AutoSize = true, WrapContents = true, Margin = new Padding(0) };
+            f.Controls.AddRange(items);
+            return f;
         }
 
         /// <summary>Auto-sized group (stacked from the top) with an optional one-line description.</summary>
@@ -791,7 +883,7 @@ namespace RetroBatFolderSwitcher
         private void SizeLogBox()
         {
             float k = DpiScale();
-            _output.Height = Math.Max((int)(60 * k), Math.Min((int)(200 * k), ClientSize.Height / 7));
+            _output.Height = Math.Max((int)(90 * k), Math.Min((int)(260 * k), ClientSize.Height / 3));
         }
 
         private string Prompt(string title, string text, string value)

@@ -170,7 +170,8 @@ namespace RetroBatFolderSwitcher
                         if (!claimed.Add(name)) { Skipped++; continue; } // an earlier source already provides it
 
                         string target = Path.Combine(output, name);
-                        bool exists = Directory.Exists(target) || File.Exists(target) || Links.IsLink(target);
+                        bool exists = Directory.Exists(target) || File.Exists(target) || Links.IsLink(target) ||
+                                      Links.IsLink(target + NetworkSystems.OfflineSuffix); // hidden while away
                         if (exists && !(rebuild && dryRun && Links.IsLink(target)))
                         {
                             Skipped++;

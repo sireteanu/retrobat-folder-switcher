@@ -18,9 +18,9 @@ namespace RetroBatFolderSwitcher
         /// <summary>Name of the folder RetroBat reads (becomes a junction).</summary>
         public string LinkName { get; set; } = "roms";
 
-        /// <summary>Rule 1 (Docked): all of these drives are present and ready.</summary>
+        /// <summary>Rule 1 (Docked): all of these drives are connected (matched by name/serial, not letter).</summary>
         public bool DockedRuleEnabled { get; set; } = true;
-        public List<string> DockedDrives { get; set; } = new List<string> { "G:\\", "H:\\" };
+        public List<DockDrive> DockDrives { get; set; } = new List<DockDrive>();
         public string DockedFolder { get; set; } = "roms-docked";
 
         /// <summary>Rule 2 (Home network): this server answers on a wired or Wi-Fi adapter (not through a VPN).</summary>
@@ -66,7 +66,43 @@ namespace RetroBatFolderSwitcher
         /// <summary>robocopy IN OUT /MIR /XD &lt;excluded folders&gt;</summary>
         public List<SyncJob> MediaSyncs { get; set; } = SyncJob.DefaultMediaSyncs();
         /// <summary>Extra robocopy switches added to every sync.</summary>
-        public string RobocopyOptions { get; set; } = "/R:2 /W:5 /NP";
+        public string RobocopyOptions { get; set; } = DefaultRobocopyOptions;
+        public const string DefaultRobocopyOptions = "/R:2 /W:5 /NP /MT:16";
+
+        // ---------- Network / EmulationStation ----------
+
+        /// <summary>The NAS share; old X:\ paths are converted to it.</summary>
+        public string NasShare { get; set; } = @"\\192.168.1.6\Emulation";
+        /// <summary>When the home server isn't on the local network, hide systems that link to network locations.</summary>
+        public bool HideNetworkSystemsWhenAway { get; set; } = true;
+        /// <summary>Turn EmulationStation's "Parse gamelists only" on while network systems are in the roms folder.</summary>
+        public bool AutoParseGamelistOnly { get; set; } = true;
+    }
+
+    /// <summary>A docking-station drive, recognised by its serial or name (drive letters change).</summary>
+    public class DockDrive
+    {
+        public string Label { get; set; } = "";
+        public string Serial { get; set; } = "";
+        /// <summary>Only for settings from older versions: matches any drive at this letter.</summary>
+        public string Letter { get; set; } = "";
+
+        public DockDrive Clone() => new DockDrive { Label = Label, Serial = Serial, Letter = Letter };
+
+        public bool Matches(DriveSnapshot d)
+        {
+            if (!string.IsNullOrWhiteSpace(Serial)) return string.Equals(Serial.Trim(), d.Serial, StringComparison.OrdinalIgnoreCase);
+            if (!string.IsNullOrWhiteSpace(Label)) return string.Equals(Label.Trim(), (d.Label ?? "").Trim(), StringComparison.OrdinalIgnoreCase);
+            if (!string.IsNullOrWhiteSpace(Letter)) return string.Equals(Switcher.NormalizeDrive(Letter), d.Letter, StringComparison.OrdinalIgnoreCase);
+            return false;
+        }
+
+        public override string ToString()
+        {
+            if (!string.IsNullOrWhiteSpace(Label)) return Label.Trim() + (string.IsNullOrWhiteSpace(Serial) ? "" : " (" + Serial + ")");
+            if (!string.IsNullOrWhiteSpace(Serial)) return "Drive " + Serial;
+            return Letter + " (any drive)";
+        }
     }
 
     public class LibraryGroup
@@ -93,9 +129,9 @@ namespace RetroBatFolderSwitcher
             new LibraryGroup { Output = @"D:\roms1\roms_local",
                                Sources = new List<string> { @"E:\roms", @"D:\roms" } },
             new LibraryGroup { Output = @"D:\roms1\roms_network",
-                               Sources = new List<string> { @"Z:\Sync\Platform\RetroBat\NETWORK", @"E:\roms" } },
+                               Sources = new List<string> { Paths.Nas + @"\sets\mapping\retrobat\NETWORK", @"E:\roms" } },
             new LibraryGroup { Output = @"D:\roms1\roms_docked",
-                               Sources = new List<string> { @"X:\roms", @"Z:\Sync\Platform\RetroBat\NETWORK", @"E:\roms" } },
+                               Sources = new List<string> { Paths.Nas + @"\roms", Paths.Nas + @"\sets\mapping\retrobat\NETWORK", @"E:\roms" } },
         };
     }
 
@@ -122,13 +158,21 @@ namespace RetroBatFolderSwitcher
                     c.HomeFolder = s;
                 if (raw != null && !raw.ContainsKey("HomeRuleEnabled") && raw.TryGetValue("WifiRuleEnabled", out object we) && we is bool b)
                     c.HomeRuleEnabled = b;
+                // Dock drives used to be letters (G:\, H:\).
+                if (raw != null && !raw.ContainsKey("DockDrives") && raw.TryGetValue("DockedDrives", out object dd) && dd is System.Collections.IEnumerable letters)
+                    foreach (var l in letters.OfType<string>().Where(x => x.Trim().Length > 0))
+                        c.DockDrives.Add(new DockDrive { Letter = Switcher.NormalizeDrive(l) });
+                // Robocopy defaults gained /MT:16.
+                if (c.RobocopyOptions != null && c.RobocopyOptions.Trim() == "/R:2 /W:5 /NP")
+                    c.RobocopyOptions = Config.DefaultRobocopyOptions;
             }
             catch { }
             if (c.Libraries == null) c.Libraries = new List<LibraryGroup>();
-            if (c.DockedDrives == null) c.DockedDrives = new List<string>();
+            if (c.DockDrives == null) c.DockDrives = new List<DockDrive>();
             if (c.MediaRomFolders == null) c.MediaRomFolders = new List<string>();
             if (c.RomSyncs == null) c.RomSyncs = new List<SyncJob>();
             if (c.MediaSyncs == null) c.MediaSyncs = new List<SyncJob>();
+            Paths.MigrateToNetworkPaths(c, log);
             return c;
         }
 
@@ -175,6 +219,7 @@ namespace RetroBatFolderSwitcher
     internal class Switcher
     {
         private readonly Action<string> _log;
+        private LocalCheckResult _lastHome;
         public Switcher(Action<string> log) { _log = log ?? (_ => { }); }
 
         public static string ResolveRetroBatDir(Config cfg, string exeDir) =>
@@ -185,14 +230,16 @@ namespace RetroBatFolderSwitcher
         /// <summary>Rules in order: 1) docked drives, 2) home network, 3) anywhere else.</summary>
         public string ChooseFolder(Config cfg, out string reason)
         {
-            // 1) Docked: all listed drives connected
-            if (cfg.DockedRuleEnabled && cfg.DockedDrives != null && cfg.DockedDrives.Count > 0)
+            // 1) Docked: all listed drives connected (matched by serial or name, so letters don't matter)
+            if (cfg.DockedRuleEnabled && cfg.DockDrives != null && cfg.DockDrives.Count > 0)
             {
-                var states = cfg.DockedDrives.Select(d => new { Drive = d, Ready = DriveReady(d) }).ToList();
-                _log("Drives: " + string.Join(", ", states.Select(s => s.Drive + (s.Ready ? " connected" : " missing"))));
-                if (states.All(s => s.Ready))
+                var connected = Drives.Connected();
+                var states = cfg.DockDrives.Select(d => new { Drive = d, Found = connected.FirstOrDefault(d.Matches) }).ToList();
+                _log("Dock drives: " + string.Join(", ", states.Select(s =>
+                    s.Drive + (s.Found != null ? " connected as " + s.Found.Letter.TrimEnd('\\') : " not connected"))));
+                if (states.All(s => s.Found != null))
                 {
-                    reason = "Docked (" + string.Join(" + ", cfg.DockedDrives) + " connected)";
+                    reason = "Docked (" + string.Join(" + ", states.Select(s => s.Drive.ToString())) + " connected)";
                     return cfg.DockedFolder;
                 }
             }
@@ -201,6 +248,7 @@ namespace RetroBatFolderSwitcher
             if (cfg.HomeRuleEnabled && !string.IsNullOrWhiteSpace(cfg.HomeServer))
             {
                 var r = LocalNetwork.Check(cfg.HomeServer, cfg.HomeServerMac);
+                _lastHome = r;
                 foreach (var d in r.Details) _log("Home network: " + d);
                 if (r.Warning != null) _log("WARNING: " + r.Warning);
                 if (r.Local)
@@ -267,7 +315,49 @@ namespace RetroBatFolderSwitcher
 
             if (dryRun) _log("Dry run: would point " + linkPath + " -> " + targetPath);
             else PointJunction(linkPath, targetPath);
+
+            try { PrepareForEmulationStation(cfg, rbDir, targetPath, dryRun); }
+            catch (Exception ex) { _log("Network systems / EmulationStation settings: " + ex.Message); }
             return targetPath;
+        }
+
+        /// <summary>
+        /// Hides network systems while the home server isn't local, and keeps EmulationStation's
+        /// "Parse gamelists only" on while network systems are in the roms folder.
+        /// </summary>
+        private void PrepareForEmulationStation(Config cfg, string rbDir, string romsFolder, bool dryRun)
+        {
+            if (!cfg.HideNetworkSystemsWhenAway && !cfg.AutoParseGamelistOnly) return;
+
+            bool serverLocal = true;
+            if (cfg.HideNetworkSystemsWhenAway && !string.IsNullOrWhiteSpace(cfg.HomeServer))
+            {
+                if (_lastHome == null)
+                {
+                    _lastHome = LocalNetwork.Check(cfg.HomeServer, cfg.HomeServerMac);
+                    foreach (var d in _lastHome.Details) _log("Home network: " + d);
+                }
+                serverLocal = _lastHome.Local;
+            }
+
+            int networkSystems = NetworkSystems.Update(romsFolder, serverLocal, cfg.HideNetworkSystemsWhenAway, dryRun, _log);
+            if (networkSystems > 0) _log(networkSystems + " system(s) in the roms folder come from the network.");
+
+            if (!cfg.AutoParseGamelistOnly) return;
+            var state = StateStore.Load();
+            bool? current = EsSettings.GetParseGamelistOnly(rbDir);
+            if (networkSystems > 0 && current != true)
+            {
+                if (dryRun) { _log("Dry run: would turn on EmulationStation's 'Parse gamelists only'."); return; }
+                if (EsSettings.SetParseGamelistOnly(rbDir, true, _log))
+                    StateStore.Update(s => s.ParseGamelistOnlySetByApp = true);
+            }
+            else if (networkSystems == 0 && current == true && state.ParseGamelistOnlySetByApp)
+            {
+                if (dryRun) { _log("Dry run: would turn EmulationStation's 'Parse gamelists only' back off."); return; }
+                if (EsSettings.SetParseGamelistOnly(rbDir, false, _log))
+                    StateStore.Update(s => s.ParseGamelistOnlySetByApp = false);
+            }
         }
 
         private static bool IsReparsePoint(string path)

@@ -73,6 +73,7 @@ namespace RetroBatFolderSwitcher
             v.Columns.Add("Input folder", 260);
             v.Columns.Add("Output folder", 200);
             if (media) v.Columns.Add("Excluded folders", 200);
+            v.Columns.Add("Last run", 160);
             return v;
         }
 
@@ -102,6 +103,7 @@ namespace RetroBatFolderSwitcher
         private void RefreshJobs(bool media, int select)
         {
             var v = JobList(media);
+            var runs = StateStore.Load().SyncRuns;
             v.BeginUpdate();
             v.Items.Clear();
             foreach (var j in Jobs(media))
@@ -109,19 +111,20 @@ namespace RetroBatFolderSwitcher
                 var it = new ListViewItem(j.Source ?? "");
                 it.SubItems.Add(j.Destination ?? "");
                 if (media) it.SubItems.Add(JoinExcludes(j.Exclude));
+                bool known = runs.TryGetValue(StateStore.SyncKey(media, j), out SyncRun last);
+                it.SubItems.Add(known ? last.Time + "  -  " + last.Result : "never");
+                if (known && last.Code >= 8) it.SubItems[it.SubItems.Count - 1].ForeColor = Color.Firebrick;
+                it.UseItemStyleForSubItems = false;
                 v.Items.Add(it);
             }
             if (select >= 0 && select < v.Items.Count) { v.Items[select].Selected = true; v.Items[select].Focused = true; }
             // Fit columns to their contents, but never narrower than the header.
             for (int c = 0; c < v.Columns.Count; c++)
             {
-                v.AutoResizeColumn(c, ColumnHeaderAutoResizeStyle.HeaderSize);
-                int header = v.Columns[c].Width;
-                if (v.Items.Count > 0)
-                {
-                    v.AutoResizeColumn(c, ColumnHeaderAutoResizeStyle.ColumnContent);
-                    if (v.Columns[c].Width < header) v.Columns[c].Width = header;
-                }
+                int w = TextRenderer.MeasureText(v.Columns[c].Text, v.Font).Width + 24;
+                foreach (ListViewItem it in v.Items)
+                    if (c < it.SubItems.Count) w = Math.Max(w, TextRenderer.MeasureText(it.SubItems[c].Text, v.Font).Width + 18);
+                v.Columns[c].Width = Math.Max(w, 90);
             }
             v.EndUpdate();
         }
@@ -233,7 +236,7 @@ namespace RetroBatFolderSwitcher
             if (idx.Count == 0) { Out("Select a job first (Ctrl/Shift-click for several, Ctrl+A for all)."); return; }
 
             string opts = _roboOpts.Text.Trim();
-            var runs = new List<Tuple<string, string>>(); // (label, args)
+            var runs = new List<Tuple<string, string, SyncJob>>(); // (label, args, job)
             var problems = new List<string>();
             foreach (int i in idx)
             {
@@ -241,7 +244,7 @@ namespace RetroBatFolderSwitcher
                 string label = (media ? "Media" : "Rom") + " sync: " + j.Source + "  ->  " + j.Destination;
                 string why = Robocopy.Check(j);
                 if (why != null) { problems.Add(label + "\n    " + why); continue; }
-                runs.Add(Tuple.Create(label, Robocopy.BuildArgs(j, romSync: !media, options: opts, preview: preview)));
+                runs.Add(Tuple.Create(label, Robocopy.BuildArgs(j, romSync: !media, options: opts, preview: preview), j.Clone()));
             }
 
             if (problems.Count > 0)
@@ -302,12 +305,23 @@ namespace RetroBatFolderSwitcher
                     catch (Exception ex) { log("ERROR starting robocopy: " + ex.Message); code = 16; }
                     log("==== exit code " + code + ": " + Robocopy.DescribeExit(code));
                     if (code >= 8) failed++;
+                    if (!preview)
+                    {
+                        var job = r.Item3;
+                        int c = code;
+                        StateStore.Update(st => st.SyncRuns[StateStore.SyncKey(media, job)] = new SyncRun
+                        {
+                            Time = DateTime.Now.ToString("yyyy-MM-dd HH:mm"),
+                            Code = c,
+                            Result = c < 0 ? "stopped" : c >= 8 ? "failed" : (c & 1) != 0 ? "copied" : "in sync"
+                        });
+                    }
                     if (code < 0) { log("==== stopped - remaining jobs not run."); break; }
                 }
                 log("==== done" + (failed > 0 ? " - " + failed + " job(s) failed" : ""));
                 return stop() ? "Stopped." : failed > 0 ? failed + " sync job(s) failed - see the log."
                      : (preview ? "Preview finished - nothing was changed." : "Sync finished.");
-            });
+            }, after: () => RefreshJobs(media, FirstSelected(media)));
         }
     }
 }

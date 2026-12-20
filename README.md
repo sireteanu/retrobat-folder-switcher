@@ -7,7 +7,7 @@ A small Windows tool for RetroBat that:
 3. **Adds media links** to rom folders that were copied without their `media` folders.
 4. **Runs robocopy syncs** one job at a time, with a preview and the full output in the log.
 
-Everything is set up in one settings window. Launching RetroBat through the exe is silent.
+Everything is set up in one settings window (pages on the left, a fold-away **Activity** log at the bottom). Launching RetroBat through the exe is silent.
 
 ## Install
 
@@ -26,7 +26,7 @@ It needs .NET Framework 4.8, which ships with Windows 10 and 11.
 
 | Rule | Condition | Roms folder used |
 |---|---|---|
-| 1. Docked | All the listed drives are connected | Docked folder |
+| 1. Docked | All your dock drives are connected (recognised by name, not letter) | Docked folder |
 | 2. Home network | Your home server is on the local network (wired or Wi-Fi, never through a VPN) | Home folder |
 | 3. Anywhere else | Nothing above matched | Default folder (your original `roms`) |
 
@@ -38,6 +38,15 @@ RetroBat always reads `RetroBat\roms`. The tool turns `roms` into a **link** and
 - If a rule's folder doesn't exist, it falls back to the default. If RetroBat is already running, the link is left alone.
 - **Right now** shows which rule would win at this moment, and **Test (dry run)** shows exactly what would happen.
 - **Before launching** can update library links and/or media links first, so new systems show up automatically.
+
+### Dock drives
+
+Drive letters change (after a reinstall, or when you plug drives in a different order), so the Docked rule recognises drives by **name and serial number** instead. Click **Choose...**, tick the drives in your dock, and OK. A drive that isn't plugged in right now can be added by typing its name as shown in File Explorer. Settings from older versions (`G:\`, `H:\`) keep working as "any drive at this letter" until you choose the real drives.
+
+### Network systems
+
+- **Hide network systems when away** (on by default): when the home server isn't on the local network, systems in the roms folder that link to the network are renamed to `<system>.offline` for that launch, so EmulationStation skips them instead of waiting on network timeouts. They come back automatically the next time you launch at home. Only links are renamed; nothing is deleted.
+- **Use 'Parse gamelists only' with network systems** (on by default): while network systems are in the roms folder, EmulationStation's *Parse gamelists only* is turned on, so it reads each `gamelist.xml` instead of scanning every folder over the network. That's a much faster start; the catch is that new games only appear once their gamelist is updated. The tool turns the option back off when there are no network systems, but only if it was the one that turned it on. It edits just that one line in `RetroBat\emulationstation\.emulationstation\es_settings.cfg` and keeps a backup (`es_settings.cfg.folderswitcher.bak`) the first time.
 ### How "Home network" works
 
 A ping can't tell home from away when a VPN such as WireGuard is always on: the server answers either way. Instead, the tool sends an **ARP** request for the server from each wired or Wi-Fi adapter on the server's subnet. ARP only works on the physical network and never crosses a VPN tunnel. So if the server answers, it's on your local network, whether you're wired or on Wi-Fi.
@@ -88,16 +97,25 @@ Two lists of mirror jobs. Select one or more jobs and run only those, so a full 
 - Select jobs with Ctrl- or Shift-click (Ctrl+A selects all). Double-click a job to edit it.
 - **Preview** runs robocopy with `/L`, which lists what would be copied and deleted without changing anything.
 - **Run** shows the exact commands and asks for confirmation first.
-- Robocopy's full output streams into the log window and `FolderSwitcher.log`. Each job ends with its exit code and what it means.
+- Robocopy's full output streams into the Activity log and `FolderSwitcher.log`. Each job ends with its exit code and what it means.
+- **Last run** shows when each job last ran and the result (copied, in sync, failed or stopped). It's kept in `FolderSwitcher.state.json`.
 - **Stop** (next to the Activity status) cancels the running job, and any remaining jobs are skipped.
 - **Only run when the home server is on the local network** (on by default): before running, the tool does the same check as the Home network rule. If the server can only be reached through WireGuard, the sync is skipped.
-- **Extra robocopy options** (default `/R:2 /W:5 /NP`) are added to every job. Robocopy's default retry setting can wait for days on a single locked file.
+- **Extra robocopy options** (default `/R:2 /W:5 /NP /MT:16`) are added to every job. `/R:2 /W:5` stops robocopy from retrying a locked file for days, and `/MT:16` copies 16 files at once, which is much faster for thousands of small rom and media files.
 - Excluded folders are separated by spaces or commas. Put quotes around names that contain spaces: `"my folder"`.
 - **Safety checks:** a job won't run if the input is missing or empty (mirroring an empty folder would wipe the output), if the output is a whole drive or a system folder, or if the input and output overlap.
 
+## Network paths
+
+NAS locations are written as network addresses (`\\192.168.1.6\Emulation\...`) rather than mapped drive letters, so a missing `X:` or `Z:` after a reinstall can't break anything. When older settings are loaded, paths on mapped network drives (and the old `X:` NAS drive and `Z:\Sync\Platform\RetroBat\NETWORK`) are converted automatically; press **Save** to keep them.
+
+## Updates
+
+The settings window checks GitHub for a newer release when it opens. If there is one, **Get vX.Y.Z** appears at the bottom left and opens the download page. Click **Check for updates** there to check again.
+
 ## Settings file
 
-Everything is saved in `FolderSwitcher.json` next to the exe. Unknown or missing keys fall back to defaults, so older files keep working.
+Everything is saved in `FolderSwitcher.json` next to the exe. Unknown or missing keys fall back to defaults, so older files keep working. `FolderSwitcher.state.json` holds things the app remembers (sync history), not settings.
 
 ## Command line
 

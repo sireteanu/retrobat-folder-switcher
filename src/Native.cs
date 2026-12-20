@@ -239,11 +239,19 @@ namespace RetroBatFolderSwitcher
             {
                 if (!DeviceIoControl(h, FSCTL_GET_REPARSE_POINT, IntPtr.Zero, 0, buf, 16 * 1024, out _, IntPtr.Zero))
                     return null;
-                if ((uint)Marshal.ReadInt32(buf, 0) != IO_REPARSE_TAG_MOUNT_POINT) return null;
+                const uint IO_REPARSE_TAG_SYMLINK = 0xA000000C;
+                uint tag = (uint)Marshal.ReadInt32(buf, 0);
+                int pathStart;
+                if (tag == IO_REPARSE_TAG_MOUNT_POINT) pathStart = 16;
+                else if (tag == IO_REPARSE_TAG_SYMLINK) pathStart = 20; // symlinks carry an extra Flags field
+                else return null;
                 int subOff = Marshal.ReadInt16(buf, 8);
                 int subLen = Marshal.ReadInt16(buf, 10);
-                string s = Marshal.PtrToStringUni(IntPtr.Add(buf, 16 + subOff), subLen / 2);
-                return s.StartsWith(@"\??\") ? s.Substring(4) : s;
+                int prnOff = Marshal.ReadInt16(buf, 12);
+                int prnLen = Marshal.ReadInt16(buf, 14);
+                string print = prnLen > 0 ? Marshal.PtrToStringUni(IntPtr.Add(buf, pathStart + prnOff), prnLen / 2) : null;
+                string subst = Marshal.PtrToStringUni(IntPtr.Add(buf, pathStart + subOff), subLen / 2);
+                return NormalizeReparsePath(string.IsNullOrEmpty(print) ? subst : print);
             }
             finally
             {
@@ -252,11 +260,98 @@ namespace RetroBatFolderSwitcher
             }
         }
 
+        /// <summary>"\??\UNC\server\share" -> "\\server\share", "\??\C:\x" -> "C:\x".</summary>
+        internal static string NormalizeReparsePath(string p)
+        {
+            if (p == null) return null;
+            if (p.StartsWith(@"\??\UNC\", StringComparison.OrdinalIgnoreCase)) return @"\\" + p.Substring(8);
+            if (p.StartsWith(@"\??\")) return p.Substring(4);
+            return p;
+        }
+
         [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
         private static extern IntPtr CreateFile(string name, uint access, uint share, IntPtr sec, uint disp, uint flags, IntPtr template);
         [DllImport("kernel32.dll", SetLastError = true)]
         private static extern bool DeviceIoControl(IntPtr h, uint code, IntPtr inBuf, int inSize, IntPtr outBuf, int outSize, out int returned, IntPtr overlapped);
         [DllImport("kernel32.dll")] private static extern bool CloseHandle(IntPtr h);
+    }
+
+    // ================= Drives: names, serials, mapped network drives =================
+
+    public class DriveSnapshot
+    {
+        public string Letter;   // "G:\"
+        public string Label;    // volume name, e.g. "Games SSD"
+        public string Serial;   // volume serial, e.g. "1A2B-3C4D"
+        public string Format;
+        public long Size;
+        public DriveType Type;
+
+        public string Describe() =>
+            Letter.TrimEnd('\\') + "  " + (string.IsNullOrEmpty(Label) ? "(no name)" : Label) +
+            (Size > 0 ? "  -  " + Drives.FormatSize(Size) : "") + (string.IsNullOrEmpty(Serial) ? "" : "  -  " + Serial);
+    }
+
+    internal static class Drives
+    {
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+        private static extern bool GetVolumeInformation(string root, StringBuilder name, int nameSize, out uint serial,
+            out uint maxComponent, out uint flags, StringBuilder fs, int fsSize);
+
+        [DllImport("mpr.dll", CharSet = CharSet.Unicode)]
+        private static extern int WNetGetConnection(string localName, StringBuilder remoteName, ref int length);
+
+        /// <summary>Connected, ready drives (fixed, removable and network).</summary>
+        public static List<DriveSnapshot> Connected()
+        {
+            var list = new List<DriveSnapshot>();
+            DriveInfo[] all;
+            try { all = DriveInfo.GetDrives(); } catch { return list; }
+            foreach (var d in all)
+            {
+                try
+                {
+                    if (!d.IsReady) continue;
+                    var snap = new DriveSnapshot { Letter = d.Name, Type = d.DriveType, Format = d.DriveFormat };
+                    try { snap.Label = d.VolumeLabel; } catch { }
+                    try { snap.Size = d.TotalSize; } catch { }
+                    snap.Serial = SerialOf(d.Name);
+                    list.Add(snap);
+                }
+                catch { }
+            }
+            return list;
+        }
+
+        public static string SerialOf(string root)
+        {
+            try
+            {
+                var name = new StringBuilder(261);
+                var fs = new StringBuilder(261);
+                if (!GetVolumeInformation(root, name, name.Capacity, out uint serial, out _, out _, fs, fs.Capacity)) return null;
+                return (serial >> 16).ToString("X4") + "-" + (serial & 0xFFFF).ToString("X4");
+            }
+            catch { return null; }
+        }
+
+        /// <summary>For a mapped network drive letter returns its \\server\share, else null.</summary>
+        public static string MappedShare(char letter)
+        {
+            try
+            {
+                var sb = new StringBuilder(512);
+                int len = sb.Capacity;
+                return WNetGetConnection(char.ToUpperInvariant(letter) + ":", sb, ref len) == 0 ? sb.ToString() : null;
+            }
+            catch { return null; }
+        }
+
+        public static string FormatSize(long bytes)
+        {
+            double gb = bytes / 1024.0 / 1024 / 1024;
+            return gb >= 1000 ? (gb / 1024).ToString("0.#") + " TB" : gb.ToString("0") + " GB";
+        }
     }
 
     // ================= Links (symlink / junction) =================
@@ -285,6 +380,8 @@ namespace RetroBatFolderSwitcher
 
         public static bool IsNetworkPath(string path)
         {
+            if (string.IsNullOrWhiteSpace(path)) return false;
+            if (path.Trim().StartsWith(@"\\")) return true; // \\server\share
             try
             {
                 string full = Path.GetFullPath(path);

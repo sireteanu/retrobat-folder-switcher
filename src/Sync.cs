@@ -23,15 +23,15 @@ namespace RetroBatFolderSwitcher
 
         public static List<SyncJob> DefaultRomSyncs() => new List<SyncJob>
         {
-            new SyncJob { Source = @"X:\sets\mapping\retrobat\DRIVE",  Destination = @"C:\Games\Roms" },
-            new SyncJob { Source = @"X:\sets\mapping\retrobat\SDCARD", Destination = @"E:\Roms" },
+            new SyncJob { Source = Paths.Nas + @"\sets\mapping\retrobat\DRIVE",  Destination = @"C:\Games\Roms" },
+            new SyncJob { Source = Paths.Nas + @"\sets\mapping\retrobat\SDCARD", Destination = @"E:\Roms" },
         };
 
         public static List<SyncJob> DefaultMediaSyncs() => new List<SyncJob>
         {
             new SyncJob
             {
-                Source = @"X:\sets\mapping\retrobat\MEDIA_FULL", Destination = @"C:\Games\RetroBat\media",
+                Source = Paths.Nas + @"\sets\mapping\retrobat\MEDIA_FULL", Destination = @"C:\Games\RetroBat\media",
                 Exclude = new List<string> { "bezel", "boxback", "fanarts", "manuals", "mix", "videos", "screenshots", "box2d", "titles" }
             },
         };

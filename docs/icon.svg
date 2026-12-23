@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#3b2a6b"/><stop offset="1" stop-color="#160f2e"/>
+    </linearGradient>
+    <linearGradient id="fold" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffd15c"/><stop offset="1" stop-color="#f29a1f"/>
+    </linearGradient>
+    <linearGradient id="back" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#d9831a"/><stop offset="1" stop-color="#b8650f"/>
+    </linearGradient>
+  </defs>
+  <rect x="8" y="8" width="240" height="240" rx="52" fill="url(#bg)"/>
+  <!-- folder back with tab -->
+  <path d="M40 78 a10 10 0 0 1 10-10 h52 l16 16 h88 a10 10 0 0 1 10 10 v108 a10 10 0 0 1-10 10 H50 a10 10 0 0 1-10-10z" fill="url(#back)"/>
+  <!-- folder front -->
+  <path d="M34 108 a10 10 0 0 1 10-10 h168 a10 10 0 0 1 10 10 l-8 94 a12 12 0 0 1-12 10 H54 a12 12 0 0 1-12-10z" fill="url(#fold)"/>
+  <!-- bat -->
+  <path fill="#1d1438" d="M128 128
+    c-6 0-9 4-10 8 l-5-7 c0 5-1 8 2 12
+    c-12-8-30-10-46-4 c8 3 12 9 13 15 c8-4 16-3 21 2 c3-6 10-8 16-5
+    c1 6 5 10 9 12 c4-2 8-6 9-12 c6-3 13-1 16 5 c5-5 13-6 21-2
+    c1-6 5-12 13-15 c-16-6-34-4-46 4 c3-4 2-7 2-12 l-5 7 c-1-4-4-8-10-8z"/>
+  <!-- swap arrows -->
+  <g fill="none" stroke="#7b3fd6" stroke-width="11" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M86 186 h84"/><path d="M158 174 l14 12 -14 12"/>
+  </g>
+</svg>

@@ -1,5 +1,7 @@
 # RetroBat Folder Switcher
 
+<img src="docs/icon.png" width="96" alt="App icon">
+
 A small Windows tool for RetroBat that:
 
 1. **Switches the roms folder** on launch: by which drives are plugged in, by whether your home server is on the local network, or a default.

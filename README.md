@@ -105,7 +105,8 @@ Two lists of mirror jobs. Select one or more jobs and run only those, so a full 
 - **Only run when the home server is on the local network** (on by default): before running, the tool does the same check as the Home network rule. If the server can only be reached through WireGuard, the sync is skipped.
 - **Extra robocopy options** (default `/R:2 /W:5 /NP /MT:16`) are added to every job. `/R:2 /W:5` stops robocopy from retrying a locked file for days, and `/MT:16` copies 16 files at once, which is much faster for thousands of small rom and media files.
 - Excluded folders are separated by spaces or commas. Put quotes around names that contain spaces: `"my folder"`.
-- **Safety checks:** a job won't run if the input is missing or empty (mirroring an empty folder would wipe the output), if the output is a whole drive or a system folder, or if the input and output overlap.
+- **Disk images as input:** a job's input can be a `.vhdx` (or `.vhd`) file instead of a folder (**Image...** in the job dialog). It's mounted read-only, mirrored into the output like a folder, so the output is a normal folder of files, and unmounted when the run ends. Only changed files are copied, as with a folder. Mounting needs admin rights: if the app isn't running as administrator, Windows asks once per run (for all images in it), and a small elevated copy of the app does the mounting and unmounts everything afterwards, even if the app is closed. An image that was already mounted is used as it is and left mounted. Images on the NAS work too, as long as the network path opens without asking for a password.
+- **Safety checks:** a job won't run if the input is missing or empty (mirroring an empty folder or disk image would wipe the output), if the output is a whole drive or a system folder, or if the input and output overlap.
 
 ## Network paths
 

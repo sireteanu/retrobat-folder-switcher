@@ -20,6 +20,10 @@ namespace RetroBatFolderSwitcher
         {
             Func<string, bool> Has = flag => args.Any(a => a.Equals(flag, StringComparison.OrdinalIgnoreCase));
 
+            // elevated copy started by a sync with .vhdx inputs: mounts them, waits, unmounts
+            if (args.Length >= 2 && args[0].Equals("--vhdx-helper", StringComparison.OrdinalIgnoreCase))
+                return Vhdx.RunHelper(args[1]);
+
             bool settings = Has("--settings") || Has("/settings") || Has("--config");
             try { settings |= (Control.ModifierKeys & Keys.Shift) == Keys.Shift; } catch { }
 

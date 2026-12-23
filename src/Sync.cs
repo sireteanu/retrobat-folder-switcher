@@ -81,6 +81,18 @@ namespace RetroBatFolderSwitcher
 
         private static string QuoteArg(string a) => a.IndexOfAny(new[] { ' ', '\t' }) >= 0 ? "\"" + a + "\"" : a;
 
+        /// <summary>After a disk image is mounted: a reason not to mirror its root, or null.</summary>
+        public static string CheckMounted(string root, string dst)
+        {
+            try
+            {
+                if (!Directory.EnumerateFileSystemEntries(root).Any())
+                    return "the disk image is empty - mirroring it would empty " + dst;
+            }
+            catch (Exception ex) { return "cannot read the mounted image: " + ex.Message; }
+            return null;
+        }
+
         /// <summary>Returns a reason not to run this mirror, or null if it looks safe.</summary>
         public static string Check(SyncJob job)
         {
@@ -102,6 +114,8 @@ namespace RetroBatFolderSwitcher
                 if (!string.IsNullOrEmpty(bad) && (string.Equals(fd, bad.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase) || Inside(bad.TrimEnd('\\'), fd)))
                     return "refusing to mirror into " + fd;
 
+            if (Vhdx.IsImage(src))
+                return File.Exists(src) ? null : "disk image not found: " + src + " (is the drive connected?)";
             if (!Directory.Exists(src)) return "input folder not found: " + src + " (is the drive connected?)";
             try
             {

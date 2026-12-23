@@ -170,7 +170,7 @@ namespace RetroBatFolderSwitcher
             })
             {
                 f.SuspendLayout();
-                var src = new TextBox { Text = job.Source, Left = 120, Top = 14, Width = 330 };
+                var src = new TextBox { Text = job.Source, Left = 120, Top = 14, Width = 250 };
                 var dst = new TextBox { Text = job.Destination, Left = 120, Top = 48, Width = 330 };
                 var ex = new TextBox { Text = JoinExcludes(job.Exclude), Left = 120, Top = 82, Width = 420, Visible = media };
                 Func<TextBox, Button> browse = tb =>
@@ -186,10 +186,19 @@ namespace RetroBatFolderSwitcher
                     };
                     return b;
                 };
+                var img = new Button { Text = "Image...", Left = 376, Top = 12, Width = 76, Height = 26 };
+                img.Click += (s, e) =>
+                {
+                    using (var d = new OpenFileDialog { Filter = "Disk images (*.vhdx;*.vhd)|*.vhdx;*.vhd", Title = "Disk image to mirror" })
+                    {
+                        if (File.Exists(src.Text)) d.FileName = src.Text;
+                        if (d.ShowDialog(f) == DialogResult.OK) src.Text = d.FileName;
+                    }
+                };
                 var note = new Label
                 {
                     Text = media ? "Folder names, separated by spaces or commas. Quote names with spaces: \"my folder\""
-                                 : "media folders are always excluded.",
+                                 : "media folders are always excluded. The input can be a .vhdx disk image (mounted read-only).",
                     Left = 120, Top = media ? 108 : 80, AutoSize = true, ForeColor = SystemColors.GrayText
                 };
                 int by = media ? 156 : 108;
@@ -206,7 +215,7 @@ namespace RetroBatFolderSwitcher
                 };
                 f.Controls.AddRange(new Control[]
                 {
-                    new Label { Text = "Input folder", Left = 12, Top = 17, AutoSize = true }, src, browse(src),
+                    new Label { Text = "Input folder", Left = 12, Top = 17, AutoSize = true }, src, img, browse(src),
                     new Label { Text = "Output folder", Left = 12, Top = 51, AutoSize = true }, dst, browse(dst),
                     new Label { Text = "Excluded folders", Left = 12, Top = 85, AutoSize = true, Visible = media }, ex,
                     note, ok, cancel
@@ -293,15 +302,32 @@ namespace RetroBatFolderSwitcher
             {
                 int failed = 0;
                 log("==== " + (preview ? "SYNC PREVIEW (nothing is changed)" : "SYNC") + " " + DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss"));
+                using (var vhd = Vhdx.Open(runs.Select(x => x.Item3.Source).Where(Vhdx.IsImage), log, stop))
                 for (int n = 0; n < runs.Count; n++)
                 {
                     var r = runs[n];
                     SetStatusAsync((preview ? "Previewing " : "Syncing ") + (n + 1) + " of " + runs.Count + ": " + r.Item1);
                     log("");
                     log("==== " + r.Item1);
-                    log("==== robocopy " + r.Item2);
+                    string args = r.Item2;
+                    if (Vhdx.IsImage(r.Item3.Source))
+                    {
+                        string img = r.Item3.Source.Trim().Trim('"'), root, err;
+                        if (!vhd.Roots.TryGetValue(img, out root))
+                        {
+                            vhd.Errors.TryGetValue(img, out err);
+                            log("==== skipped - couldn't mount the disk image: " + (err ?? "unknown error"));
+                            failed++;
+                            continue;
+                        }
+                        string why = Robocopy.CheckMounted(root, r.Item3.Destination);
+                        if (why != null) { log("==== skipped - " + why); failed++; continue; }
+                        var mounted = r.Item3.Clone(); mounted.Source = root;
+                        args = Robocopy.BuildArgs(mounted, romSync: !media, options: opts, preview: preview);
+                    }
+                    log("==== robocopy " + args);
                     int code;
-                    try { code = Robocopy.Run(r.Item2, log, stop); }
+                    try { code = Robocopy.Run(args, log, stop); }
                     catch (Exception ex) { log("ERROR starting robocopy: " + ex.Message); code = 16; }
                     log("==== exit code " + code + ": " + Robocopy.DescribeExit(code));
                     if (code >= 8) failed++;

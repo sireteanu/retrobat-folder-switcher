@@ -109,6 +109,20 @@ namespace RetroBatFolderSwitcher
 
         private static string QuoteArg(string a) => a.IndexOfAny(new[] { ' ', '\t' }) >= 0 ? "\"" + a + "\"" : a;
 
+        /// <summary>The disk images (.vhdx/.vhd) at the top of a folder - romm-tools links them there.</summary>
+        public static List<string> ImagesIn(string folder)
+        {
+            var list = new List<string>();
+            try
+            {
+                string f = (folder ?? "").Trim().Trim('"');
+                if (Directory.Exists(f))
+                    list.AddRange(Directory.GetFiles(f).Where(Vhdx.IsImage).OrderBy(x => x, StringComparer.OrdinalIgnoreCase));
+            }
+            catch { }
+            return list;
+        }
+
         /// <summary>After a disk image is mounted: a reason not to mirror its root, or null.</summary>
         public static string CheckMounted(string root, string dst)
         {

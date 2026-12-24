@@ -256,13 +256,27 @@ namespace RetroBatFolderSwitcher
             var runs = new List<Tuple<string, string, SyncJob>>(); // (label, args, job)
             var allJobs = Jobs(false).Concat(Jobs(true)).ToList();
             var problems = new List<string>();
+            // disk images (.vhdx) sitting in a rom job's input folder: each is mirrored out as the folder <name>
+            var inner = new Dictionary<int, List<Tuple<string, string>>>();   // run index -> (image, output folder)
             foreach (int i in idx)
             {
                 var j = Robocopy.WithNestedOutputs(list[i], allJobs);
                 string label = (media ? "Media" : "Rom") + " sync: " + j.Source + "  ->  " + j.Destination;
                 string why = Robocopy.Check(j);
                 if (why != null) { problems.Add(label + "\n    " + why); continue; }
-                runs.Add(Tuple.Create(label, Robocopy.BuildArgs(j, romSync: !media, options: opts, preview: preview), j.Clone()));
+                string jobOpts = opts;
+                if (!media && !Vhdx.IsImage(j.Source))
+                {
+                    var imgs = Robocopy.ImagesIn(j.Source);
+                    if (imgs.Count > 0)
+                    {
+                        var pairs = imgs.Select(x => Tuple.Create(x, Path.Combine(j.Destination.Trim().Trim('"'), Path.GetFileNameWithoutExtension(x)))).ToList();
+                        foreach (var pr in pairs) if (!j.Exclude.Contains(pr.Item2, StringComparer.OrdinalIgnoreCase)) j.Exclude.Add(pr.Item2);
+                        jobOpts = (opts + " /XF *.vhdx *.vhd").Trim();   // the images themselves aren't copied as files
+                        inner[runs.Count] = pairs;
+                    }
+                }
+                runs.Add(Tuple.Create(label, Robocopy.BuildArgs(j, romSync: !media, options: jobOpts, preview: preview), j.Clone()));
             }
 
             if (problems.Count > 0)
@@ -301,7 +315,13 @@ namespace RetroBatFolderSwitcher
             if (!preview)
             {
                 var sb = new StringBuilder("Mirror these folders?\n\n");
-                foreach (var r in runs) sb.Append("robocopy ").Append(r.Item2).Append("\n\n");
+                for (int n = 0; n < runs.Count; n++)
+                {
+                    sb.Append("robocopy ").Append(runs[n].Item2).Append("\n\n");
+                    if (inner.TryGetValue(n, out var ims))
+                        sb.Append("then ").Append(ims.Count).Append(" disk image(s) mirrored into: ")
+                          .Append(string.Join(", ", ims.Select(x => Path.GetFileName(x.Item2)))).Append("\n\n");
+                }
                 sb.Append("Files in the output folder that aren't in the input will be DELETED (excluded folders are kept).");
                 if (routeWarning != null) sb.Append("\n\nWARNING: ").Append(routeWarning);
                 if (MessageBox.Show(this, sb.ToString(), Text, MessageBoxButtons.OKCancel, MessageBoxIcon.Warning) != DialogResult.OK) return;
@@ -311,7 +331,9 @@ namespace RetroBatFolderSwitcher
             {
                 int failed = 0;
                 log("==== " + (preview ? "SYNC PREVIEW (nothing is changed)" : "SYNC") + " " + DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss"));
-                using (var vhd = Vhdx.Open(runs.Select(x => x.Item3.Source).Where(Vhdx.IsImage), log, stop))
+                var allImages = runs.Select(x => x.Item3.Source).Where(Vhdx.IsImage)
+                    .Concat(inner.Values.SelectMany(v => v.Select(x => x.Item1)));
+                using (var vhd = Vhdx.Open(allImages, log, stop))
                 for (int n = 0; n < runs.Count; n++)
                 {
                     var r = runs[n];
@@ -354,6 +376,38 @@ namespace RetroBatFolderSwitcher
                         });
                     }
                     if (code < 0) { log("==== stopped - remaining jobs not run."); break; }
+
+                    // the disk images in this job's input, each into its own folder
+                    if (inner.TryGetValue(n, out var images))
+                    {
+                        bool halted = false;
+                        foreach (var im in images)
+                        {
+                            log("");
+                            log("==== disk image " + Path.GetFileName(im.Item1) + "  ->  " + im.Item2);
+                            if (!vhd.Roots.TryGetValue(im.Item1, out string root))
+                            {
+                                vhd.Errors.TryGetValue(im.Item1, out string err);
+                                log("==== skipped - couldn't mount it: " + (err ?? "unknown error"));
+                                failed++;
+                                continue;
+                            }
+                            string why2 = Robocopy.CheckMounted(root, im.Item2);
+                            if (why2 != null) { log("==== skipped - " + why2); failed++; continue; }
+                            var sub = new SyncJob { Source = root, Destination = im.Item2 };
+                            string subArgs = Robocopy.BuildArgs(sub, romSync: true, options: opts, preview: preview, fromImage: true);
+                            log("==== robocopy " + subArgs);
+                            var rep = new Robocopy.RunReport { Base = root };
+                            int sc;
+                            try { sc = Robocopy.Run(subArgs, line => { log(line); rep.Feed(line); }, stop); }
+                            catch (Exception ex) { log("ERROR starting robocopy: " + ex.Message); sc = 16; }
+                            log("==== exit code " + sc + ": " + Robocopy.DescribeExit(sc));
+                            if (sc >= 0) foreach (var line in rep.Summary(preview)) log(line);
+                            if (sc >= 8) failed++;
+                            if (sc < 0) { halted = true; break; }
+                        }
+                        if (halted) { log("==== stopped - remaining jobs not run."); break; }
+                    }
                 }
                 log("==== done" + (failed > 0 ? " - " + failed + " job(s) failed" : ""));
                 return stop() ? "Stopped." : failed > 0 ? failed + " sync job(s) failed - see the log."

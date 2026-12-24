@@ -333,9 +333,11 @@ namespace RetroBatFolderSwitcher
                     }
                     log("==== robocopy " + args);
                     int code;
-                    try { code = Robocopy.Run(args, log, stop); }
+                    var report = new Robocopy.RunReport { Base = Vhdx.IsImage(r.Item3.Source) && vhd.Roots.ContainsKey(r.Item3.Source.Trim().Trim('"')) ? vhd.Roots[r.Item3.Source.Trim().Trim('"')] : r.Item3.Source };
+                    try { code = Robocopy.Run(args, line => { log(line); report.Feed(line); }, stop); }
                     catch (Exception ex) { log("ERROR starting robocopy: " + ex.Message); code = 16; }
                     log("==== exit code " + code + ": " + Robocopy.DescribeExit(code));
+                    if (code >= 0) foreach (var line in report.Summary(preview)) log(line);
                     if (code >= 8) failed++;
                     if (!preview)
                     {

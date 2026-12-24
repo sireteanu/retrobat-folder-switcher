@@ -17,6 +17,9 @@ namespace RetroBatFolderSwitcher
         /// <summary>Default NAS share (the old X: drive).</summary>
         public const string Nas = @"\\192.168.1.6\Emulation";
 
+        /// <summary>RetroBat's folders of links that romm-tools builds on the server (one per place).</summary>
+        public const string RomLinks = @"\\192.168.1.6\app_data\romm-tools\rom-links\retrobat";
+
         private static readonly Regex DrivePath = new Regex(@"^([A-Za-z]):\\(.*)$");
 
         /// <summary>

@@ -59,8 +59,36 @@ namespace RetroBatFolderSwitcher
             return list;
         }
 
-        public static string BuildArgs(SyncJob job, bool romSync, string options, bool preview)
+        /// <summary>
+        /// A copy of the job that also skips the outputs of other jobs sitting inside its output
+        /// (D:\Roms and a disk-image job into D:\Roms\segaer): /MIR would otherwise delete them.
+        /// </summary>
+        public static SyncJob WithNestedOutputs(SyncJob job, IEnumerable<SyncJob> all)
         {
+            var copy = job.Clone();
+            string mine = Norm(job.Destination);
+            if (mine.Length == 0) return copy;
+            foreach (var o in all)
+            {
+                string other = Norm(o.Destination);
+                if (other.Length > mine.Length && other.StartsWith(mine + "\\", StringComparison.OrdinalIgnoreCase)
+                    && !copy.Exclude.Contains(other, StringComparer.OrdinalIgnoreCase))
+                    copy.Exclude.Add(other);
+            }
+            return copy;
+        }
+
+        private static string Norm(string p)
+        {
+            p = (p ?? "").Trim().Trim('"');
+            try { if (p.Length > 0) p = System.IO.Path.GetFullPath(p); } catch { }
+            return p.TrimEnd('\\');
+        }
+
+        /// <param name="fromImage">The input is a mounted disk image: it's a whole system folder, so its media/ is copied too.</param>
+        public static string BuildArgs(SyncJob job, bool romSync, string options, bool preview, bool fromImage = false)
+        {
+            romSync = romSync && !fromImage && !Vhdx.IsImage(job.Source);
             var sb = new StringBuilder();
             sb.Append(QuotePath(job.Source)).Append(' ').Append(QuotePath(job.Destination)).Append(" /MIR");
             var ex = ExcludesFor(job, romSync);

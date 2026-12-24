@@ -198,7 +198,7 @@ namespace RetroBatFolderSwitcher
                 var note = new Label
                 {
                     Text = media ? "Folder names, separated by spaces or commas. Quote names with spaces: \"my folder\""
-                                 : "media folders are always excluded. The input can be a .vhdx disk image (mounted read-only).",
+                                 : "media folders are always excluded. The input can be a .vhdx disk image (mounted read-only); an image is copied whole, media included. Another job's output inside this one's is left alone.",
                     Left = 120, Top = media ? 108 : 80, AutoSize = true, ForeColor = SystemColors.GrayText
                 };
                 int by = media ? 156 : 108;
@@ -246,10 +246,11 @@ namespace RetroBatFolderSwitcher
 
             string opts = _roboOpts.Text.Trim();
             var runs = new List<Tuple<string, string, SyncJob>>(); // (label, args, job)
+            var allJobs = Jobs(false).Concat(Jobs(true)).ToList();
             var problems = new List<string>();
             foreach (int i in idx)
             {
-                var j = list[i];
+                var j = Robocopy.WithNestedOutputs(list[i], allJobs);
                 string label = (media ? "Media" : "Rom") + " sync: " + j.Source + "  ->  " + j.Destination;
                 string why = Robocopy.Check(j);
                 if (why != null) { problems.Add(label + "\n    " + why); continue; }
@@ -323,7 +324,7 @@ namespace RetroBatFolderSwitcher
                         string why = Robocopy.CheckMounted(root, r.Item3.Destination);
                         if (why != null) { log("==== skipped - " + why); failed++; continue; }
                         var mounted = r.Item3.Clone(); mounted.Source = root;
-                        args = Robocopy.BuildArgs(mounted, romSync: !media, options: opts, preview: preview);
+                        args = Robocopy.BuildArgs(mounted, romSync: !media, options: opts, preview: preview, fromImage: true);
                     }
                     log("==== robocopy " + args);
                     int code;

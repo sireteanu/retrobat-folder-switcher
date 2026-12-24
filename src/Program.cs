@@ -24,6 +24,7 @@ namespace RetroBatFolderSwitcher
             if (args.Length >= 2 && args[0].Equals("--vhdx-helper", StringComparison.OrdinalIgnoreCase))
                 return Vhdx.RunHelper(args[1]);
 
+            Updater.CleanUpOld();
             bool settings = Has("--settings") || Has("/settings") || Has("--config");
             try { settings |= (Control.ModifierKeys & Keys.Shift) == Keys.Shift; } catch { }
 

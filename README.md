@@ -117,7 +117,7 @@ NAS locations are written as network addresses (`\\192.168.1.6\Emulation\...`) r
 
 ## Updates
 
-The settings window checks GitHub for a newer release when it opens. If there is one, **Get vX.Y.Z** appears at the bottom left and opens the download page. Click **Check for updates** there to check again.
+The settings window checks GitHub for a newer release when it opens. If there is one, **Get vX.Y.Z** appears at the bottom left. Click it to download and install the new version in place: the app swaps its own `.exe` (the old one is kept as `RetroBatFolderSwitcher.exe.old` until the next start) and reopens the settings window. Your settings files aren't touched. If a release has no zip, the link opens the download page instead. Click **Check for updates** there to check again.
 
 ## Settings file
 

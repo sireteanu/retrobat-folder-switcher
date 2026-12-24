@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Net;
@@ -258,11 +259,14 @@ namespace RetroBatFolderSwitcher
             }
         }
 
-        /// <summary>Asks GitHub for the latest release. Returns false if it can't tell.</summary>
-        public static bool TryGetLatest(out Version latest, out string url)
+        public static bool TryGetLatest(out Version latest, out string url) => TryGetLatest(out latest, out url, out _);
+
+        /// <summary>Asks GitHub for the latest release (and its zip). Returns false if it can't tell.</summary>
+        public static bool TryGetLatest(out Version latest, out string url, out string zipUrl)
         {
             latest = null;
             url = ReleasesPage;
+            zipUrl = null;
             try
             {
                 ServicePointManager.SecurityProtocol |= (SecurityProtocolType)3072; // TLS 1.2
@@ -276,12 +280,70 @@ namespace RetroBatFolderSwitcher
                     var d = new JavaScriptSerializer().Deserialize<Dictionary<string, object>>(r.ReadToEnd());
                     string tag = d != null && d.TryGetValue("tag_name", out object t) ? t as string : null;
                     if (d != null && d.TryGetValue("html_url", out object u) && u is string s) url = s;
+                    if (d != null && d.TryGetValue("assets", out object a) && a is System.Collections.IEnumerable assets && !(a is string))
+                        foreach (var item in assets)
+                            if (item is Dictionary<string, object> asset && asset.TryGetValue("name", out object n) && n is string name
+                                && name.EndsWith(".zip", StringComparison.OrdinalIgnoreCase) && asset.TryGetValue("browser_download_url", out object du))
+                            { zipUrl = du as string; break; }
                     if (tag == null || !Version.TryParse(tag.TrimStart('v', 'V'), out Version v)) return false;
                     latest = new Version(v.Major, v.Minor, Math.Max(0, v.Build));
                     return true;
                 }
             }
             catch { return false; }
+        }
+
+        private static string ExePath => Assembly.GetExecutingAssembly().Location;
+
+        /// <summary>Removes the previous version left behind by an update (it can't be deleted while it runs).</summary>
+        public static void CleanUpOld()
+        {
+            try { string old = ExePath + ".old"; if (File.Exists(old)) File.Delete(old); } catch { }
+        }
+
+        /// <summary>
+        /// Downloads the release zip, swaps the exe (the running one is renamed to .old - Windows allows
+        /// renaming a running exe, not overwriting it) and returns the path of the new exe.
+        /// Settings (FolderSwitcher.json and the state file) are separate files and stay as they are.
+        /// </summary>
+        public static string Install(string zipUrl, Action<string> log)
+        {
+            string exe = ExePath, dir = Path.GetDirectoryName(exe);
+            string tmpZip = Path.Combine(Path.GetTempPath(), "rbfs-update-" + Guid.NewGuid().ToString("N") + ".zip");
+            string tmpExe = exe + ".new";
+            try
+            {
+                log("Downloading " + zipUrl);
+                ServicePointManager.SecurityProtocol |= (SecurityProtocolType)3072;
+                using (var wc = new WebClient())
+                {
+                    wc.Headers[HttpRequestHeader.UserAgent] = "RetroBatFolderSwitcher";
+                    wc.DownloadFile(zipUrl, tmpZip);
+                }
+                using (var zip = System.IO.Compression.ZipFile.OpenRead(tmpZip))
+                {
+                    var entry = zip.Entries.FirstOrDefault(e => e.Name.Equals("RetroBatFolderSwitcher.exe", StringComparison.OrdinalIgnoreCase))
+                                ?? zip.Entries.FirstOrDefault(e => e.Name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase));
+                    if (entry == null) throw new InvalidOperationException("the download has no .exe in it");
+                    if (File.Exists(tmpExe)) File.Delete(tmpExe);
+                    using (var src = entry.Open())
+                    using (var dst = File.Create(tmpExe)) src.CopyTo(dst);
+                }
+                var ver = FileVersionInfo.GetVersionInfo(tmpExe);
+                log("Downloaded version " + ver.FileVersion);
+                string old = exe + ".old";
+                if (File.Exists(old)) File.Delete(old);
+                File.Move(exe, old);
+                try { File.Move(tmpExe, exe); }
+                catch { File.Move(old, exe); throw; }     // put the running version back
+                log("Installed. Restarting...");
+                return exe;
+            }
+            finally
+            {
+                try { File.Delete(tmpZip); } catch { }
+                try { if (File.Exists(tmpExe)) File.Delete(tmpExe); } catch { }
+            }
         }
     }
 }

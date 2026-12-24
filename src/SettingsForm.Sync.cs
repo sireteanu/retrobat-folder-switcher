@@ -46,6 +46,9 @@ namespace RetroBatFolderSwitcher
             _tips.SetToolTip(_roboOpts, "Added to every job. /R:2 /W:5 = retry a failed file twice, 5 s apart " +
                                         "(robocopy's default can wait for days). /NP = no % progress in the log.");
 
+            // column widths are measured from the font; measure again once the window has its final (DPI-scaled) font
+            Shown += (s, e) => { RefreshJobs(false, -1); RefreshJobs(true, -1); };
+
             return StackWithFill(new Control[] { intro, romBox, mediaBox, opts }, new HashSet<Control> { romBox, mediaBox });
         }
 

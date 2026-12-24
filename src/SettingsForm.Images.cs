@@ -36,11 +36,12 @@ namespace RetroBatFolderSwitcher
                 ClientSize = new Size(760, 520), MinimizeBox = false, MaximizeBox = true, ShowIcon = false, ShowInTaskbar = false
             })
             {
+                f.SuspendLayout();
                 var folder = new TextBox { Text = _lastImageFolder, Left = 120, Top = 14, Width = 450, Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right };
-                var pickFolder = new Button { Text = "Folder...", Left = 578, Top = 12, Width = 80, Height = 26, Anchor = AnchorStyles.Top | AnchorStyles.Right };
-                var pickFiles = new Button { Text = "Files...", Left = 664, Top = 12, Width = 80, Height = 26, Anchor = AnchorStyles.Top | AnchorStyles.Right };
+                var pickFolder = new Button { Text = "Folder...", Left = 578, Top = 12, Width = 80, Height = 28, Anchor = AnchorStyles.Top | AnchorStyles.Right };
+                var pickFiles = new Button { Text = "Files...", Left = 664, Top = 12, Width = 80, Height = 28, Anchor = AnchorStyles.Top | AnchorStyles.Right };
                 var root = new TextBox { Text = _lastImageRoot, Left = 120, Top = 48, Width = 450, Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right };
-                var pickRoot = new Button { Text = "Browse...", Left = 578, Top = 46, Width = 80, Height = 26, Anchor = AnchorStyles.Top | AnchorStyles.Right };
+                var pickRoot = new Button { Text = "Browse...", Left = 578, Top = 46, Width = 80, Height = 28, Anchor = AnchorStyles.Top | AnchorStyles.Right };
                 var note = new Label
                 {
                     Left = 12, Top = 80, Width = 732, Height = 34, ForeColor = SystemColors.GrayText,
@@ -164,6 +165,7 @@ namespace RetroBatFolderSwitcher
                     note, grid, status, ok, cancel
                 });
                 f.CancelButton = cancel;   // no AcceptButton: Enter in the Images box loads the folder
+                ScaleDialog(f);   // laid out at 100%; scaled up on high-DPI screens like the other dialogs
                 f.Shown += (s, e) => { if (Directory.Exists(folder.Text)) loadFolder(folder.Text); else updateDest(); };
                 f.ShowDialog(this);
             }

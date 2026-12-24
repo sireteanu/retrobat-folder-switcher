@@ -43,7 +43,7 @@ namespace RetroBatFolderSwitcher
             _updateLink.Text = "Check for updates";
             _updateLink.LinkClicked += (s, e) =>
             {
-                if (_updateLink.Tag is string url) { try { Process.Start(url); } catch { } }
+                if (_updateLink.Tag is string url) UpdateNow(url);
                 else CheckForUpdate();
             };
             var bottom = new FlowLayoutPanel { Dock = DockStyle.Bottom, AutoSize = true, FlowDirection = FlowDirection.TopDown, WrapContents = false };
@@ -109,12 +109,49 @@ namespace RetroBatFolderSwitcher
             if (show) { SizeLogBox(); _output.SelectionStart = _output.TextLength; _output.ScrollToCaret(); }
         }
 
+        private string _updateZip;
+        private Version _updateVersion;
+
+        /// <summary>Downloads and installs the new version, then restarts into the settings window.</summary>
+        private void UpdateNow(string pageUrl)
+        {
+            if (_busy) { Out("Wait for the current task to finish (or press Stop)."); return; }
+            if (_updateZip == null)
+            {
+                // no zip in the release: fall back to the download page
+                try { Process.Start(pageUrl); } catch { }
+                return;
+            }
+            if (MessageBox.Show(this, "Download and install version " + _updateVersion + " now?\n\n" +
+                    "The app restarts when it's done. Your settings are kept.", Text,
+                    MessageBoxButtons.OKCancel, MessageBoxIcon.Question) != DialogResult.OK) return;
+            if (_dirty)
+            {
+                var r = MessageBox.Show(this, "Save your changes first?", Text, MessageBoxButtons.YesNoCancel, MessageBoxIcon.Question);
+                if (r == DialogResult.Cancel) return;
+                if (r == DialogResult.Yes && !Save(false)) return;
+            }
+            string zip = _updateZip, newExe = null;
+            RunTask("Updating to v" + _updateVersion + "...", logToFile: true, work: (log, stop) =>
+            {
+                try { newExe = Updater.Install(zip, log); return "Updated - restarting..."; }
+                catch (Exception ex) { log("Update failed: " + ex.Message); return "Update failed - see the log. You can also download it from the releases page."; }
+            }, after: () =>
+            {
+                if (newExe == null) return;
+                try { Process.Start(new ProcessStartInfo(newExe, "--settings") { UseShellExecute = false }); }
+                catch (Exception ex) { Out("Couldn't restart: " + ex.Message + " - start the app again yourself."); return; }
+                _dirty = false;
+                Close();
+            });
+        }
+
         private void CheckForUpdate()
         {
             _updateLink.Text = "Checking for updates...";
             new Thread(() =>
             {
-                bool ok = Updater.TryGetLatest(out Version latest, out string url);
+                bool ok = Updater.TryGetLatest(out Version latest, out string url, out string zipUrl);
                 try
                 {
                     BeginInvoke((Action)(() =>
@@ -123,8 +160,10 @@ namespace RetroBatFolderSwitcher
                         if (latest > Updater.Current)
                         {
                             _updateLink.Text = "Get v" + latest;
-                            _tips.SetToolTip(_updateLink, "Version " + latest + " is available - opens the download page.");
+                            _tips.SetToolTip(_updateLink, "Version " + latest + " is available - downloads and installs it, then restarts the app.");
                             _updateLink.Tag = url;
+                            _updateZip = zipUrl;
+                            _updateVersion = latest;
                             _updateLink.Font = new Font(Font, FontStyle.Bold);
                             _status.Text = "Version " + latest + " is available - click 'Get v" + latest + "' at the bottom left.";
                         }

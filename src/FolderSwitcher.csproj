@@ -7,7 +7,7 @@
     <Nullable>disable</Nullable>
     <AssemblyName>RetroBatFolderSwitcher</AssemblyName>
     <RootNamespace>RetroBatFolderSwitcher</RootNamespace>
-    <Version>1.10.0</Version>
+    <Version>1.10.1</Version>
     <Product>RetroBat Folder Switcher</Product>
     <Description>Points RetroBat's roms folder at the right library before launching RetroBat.</Description>
     <GenerateAssemblyInfo>true</GenerateAssemblyInfo>
@@ -24,6 +24,8 @@
     <Reference Include="System.Web.Extensions" />
     <Reference Include="System.Windows.Forms" />
     <Reference Include="System.Drawing" />
+    <Reference Include="System.IO.Compression" />
+    <Reference Include="System.IO.Compression.FileSystem" />
   </ItemGroup>
 
 </Project>

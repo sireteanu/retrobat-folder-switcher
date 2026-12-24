@@ -54,10 +54,15 @@ namespace RetroBatFolderSwitcher
             var view = JobList(media);
             var preview = Busy(Btn("Preview", () => RunJobs(media, preview: true)));
             var run = Busy(Btn("Run", () => RunJobs(media, preview: false), bold: true));
-            var row = ButtonRow(
-                Btn("Add...", () => AddJob(media)), Btn("Edit...", () => EditSelected(media)), Btn("Remove", () => RemoveJob(media)),
-                new Label { Width = 24 },
-                preview, run);
+            var buttons = new List<Control> { Btn("Add...", () => AddJob(media)) };
+            if (!media)
+            {
+                var imgs = Btn("Add images...", AddImages);
+                _tips.SetToolTip(imgs, "One job per .vhdx in a folder, all into one output root (for example D:\\Roms\\<system>).");
+                buttons.Add(imgs);
+            }
+            buttons.AddRange(new Control[] { Btn("Edit...", () => EditSelected(media)), Btn("Remove", () => RemoveJob(media)), new Label { Width = 24 }, preview, run });
+            var row = ButtonRow(buttons.ToArray());
             _tips.SetToolTip(preview, "Runs robocopy with /L: lists what would be copied and deleted, changes nothing.");
             _tips.SetToolTip(run, "Mirrors the selected job(s). You'll be asked to confirm first.");
             return StackWithFill(new Control[] { view, row }, new HashSet<Control> { view });

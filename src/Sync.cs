@@ -71,9 +71,13 @@ namespace RetroBatFolderSwitcher
             foreach (var o in all)
             {
                 string other = Norm(o.Destination);
-                if (other.Length > mine.Length && other.StartsWith(mine + "\\", StringComparison.OrdinalIgnoreCase)
-                    && !copy.Exclude.Contains(other, StringComparer.OrdinalIgnoreCase))
-                    copy.Exclude.Add(other);
+                if (other.Length > mine.Length && other.StartsWith(mine + "\\", StringComparison.OrdinalIgnoreCase))
+                {
+                    // robocopy's /XD matches a full path only against the INPUT side, so it doesn't stop /MIR
+                    // from deleting that folder in the output; a plain folder name is matched on both sides
+                    string leaf = System.IO.Path.GetFileName(other);
+                    if (!copy.Exclude.Contains(leaf, StringComparer.OrdinalIgnoreCase)) copy.Exclude.Add(leaf);
+                }
             }
             return copy;
         }

@@ -271,7 +271,13 @@ namespace RetroBatFolderSwitcher
                     if (imgs.Count > 0)
                     {
                         var pairs = imgs.Select(x => Tuple.Create(x, Path.Combine(j.Destination.Trim().Trim('"'), Path.GetFileNameWithoutExtension(x)))).ToList();
-                        foreach (var pr in pairs) if (!j.Exclude.Contains(pr.Item2, StringComparer.OrdinalIgnoreCase)) j.Exclude.Add(pr.Item2);
+                        // by folder name: robocopy matches a full /XD path only on the input side, so a full
+                        // output path wouldn't stop /MIR from deleting the image's folder in the output
+                        foreach (var pr in pairs)
+                        {
+                            string leaf = Path.GetFileName(pr.Item2);
+                            if (!j.Exclude.Contains(leaf, StringComparer.OrdinalIgnoreCase)) j.Exclude.Add(leaf);
+                        }
                         jobOpts = (opts + " /XF *.vhdx *.vhd").Trim();   // the images themselves aren't copied as files
                         inner[runs.Count] = pairs;
                     }

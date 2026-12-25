@@ -102,6 +102,27 @@ namespace RetroBatFolderSwitcher
             return sb.ToString();
         }
 
+        /// <summary>
+        /// Copying from a drive root (a mounted image) gives the output folder the root's Hidden and System
+        /// attributes, so Explorer doesn't show it. Clears them.
+        /// </summary>
+        public static void Unhide(string folder, Action<string> log)
+        {
+            try
+            {
+                string p = (folder ?? "").Trim().Trim('"');
+                if (!System.IO.Directory.Exists(p)) return;
+                var a = System.IO.File.GetAttributes(p);
+                var hs = System.IO.FileAttributes.Hidden | System.IO.FileAttributes.System;
+                if ((a & hs) != 0)
+                {
+                    System.IO.File.SetAttributes(p, a & ~hs);
+                    log("==== made " + p + " visible again (copying from a drive root hides the folder)");
+                }
+            }
+            catch (Exception ex) { log("could not unhide " + folder + ": " + ex.Message); }
+        }
+
         /// <summary>Quotes a path for robocopy. A trailing backslash would escape the closing quote, so it is removed.</summary>
         internal static string QuotePath(string p)
         {

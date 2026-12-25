@@ -370,6 +370,7 @@ namespace RetroBatFolderSwitcher
                     log("==== exit code " + code + ": " + Robocopy.DescribeExit(code));
                     if (code >= 0) foreach (var line in report.Summary(preview)) log(line);
                     if (code >= 8) failed++;
+                    if (!preview && code >= 0 && Vhdx.IsImage(r.Item3.Source)) Robocopy.Unhide(r.Item3.Destination, log);
                     if (!preview)
                     {
                         var job = r.Item3;
@@ -410,6 +411,7 @@ namespace RetroBatFolderSwitcher
                             log("==== exit code " + sc + ": " + Robocopy.DescribeExit(sc));
                             if (sc >= 0) foreach (var line in rep.Summary(preview)) log(line);
                             if (sc >= 8) failed++;
+                            if (!preview && sc >= 0) Robocopy.Unhide(im.Item2, log);
                             if (sc < 0) { halted = true; break; }
                         }
                         if (halted) { log("==== stopped - remaining jobs not run."); break; }
